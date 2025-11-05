@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Gauss Elimination — Strict 4 d.p. Rounding (Tampilan Bersih)</title>
+<style>
+  body { font-family: 'Inter', Arial, sans-serif; margin:20px; background:#f6f8fb; color:#202024; }
+  h1 { margin-bottom:6px; font-size: 1.8rem; }
+  .controls { margin-bottom:12px; }
+  input, button { padding:8px 12px; margin:6px 6px 6px 0; border-radius: 6px; border: 1px solid #ccc; transition: all 0.2s; }
+  button { background-color: #4f46e5; color: white; cursor: pointer; border: none; }
+  button:hover { background-color: #4338ca; }
+  table { border-collapse: collapse; margin: 12px 0; width: 100%; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border-radius: 8px; overflow: hidden; }
+  th, td { border:1px solid #e5e7eb; padding:8px 10px; text-align:center; background:#fff; min-width:72px; }
+  .pane { background-color: white; border-radius: 8px; padding: 15px; margin-bottom: 20px; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05); }
+  .title { font-weight:700; margin-top:0; margin-bottom: 10px; font-size: 1.2rem; border-bottom: 2px solid #e5e7eb; padding-bottom: 8px; }
+  .log, .step, .result { padding:10px; margin-top:8px; border-radius: 4px; }
+  .step { border-left:5px solid #3b82f6; background:#eff6ff; }
+  .swap { color:#b91c1c; font-weight:700; background:#fef2f2; border-left:5px solid #b91c1c; }
+  .small { font-size:0.85em; color:#555; }
+  .flex-row { display:flex; gap:20px; flex-wrap: wrap; }
+  .pane { flex: 1 1 45%; min-width: 300px; }
+  pre { white-space:pre-wrap; word-break:break-word; background:#f0f0f0; padding:10px; border-radius:4px; }
+  @media (max-width: 600px) {
+      .flex-row { flex-direction: column; }
+      .pane { flex: 1 1 100%; }
+  }
+</style>
+</head>
+<body>
+
+<h1>Gauss Elimination Simulation (Strict 4 d.p. Rounding)</h1>
+<p class="small">
+Versi ini menggunakan Pembundaran Separuh-Atas (Half-Up Rounding) yang ketat kepada 4 tempat perpuluhan pada setiap operasi. Nombor integer dipaparkan tanpa titik perpuluhan (contoh: 1.0000 menjadi 1).
+<br>Sistem (auto-filled): x₁ − x₂ + x₃ = 3; 2x₁ + x₂ − x₃ = 0; 3x₁ + 2x₂ + 2x₃ = 15
+</p>
+
+<div class="controls">
+  Variables: <input type="number" id="n" min="2" max="8" value="3" readonly style="width: 50px;">
+  <button onclick="createMatrix()">Reset Matrix</button>
+</div>
+
+<div id="matrixInput" class="pane"></div>
+
+<div class="flex-row">
+  <div class="pane">
+    <div class="title">Gauss Elimination (Auto-Swap)</div>
+    <div id="stepsNaive"></div>
+    <div id="resultNaive"></div>
+  </div>
+
+  <div class="pane">
+    <div class="title">Gauss Elimination (Partial Pivoting)</div>
+    <div id="stepsPivot"></div>
+    <div id="resultPivot"></div>
+  </div>
+</div>
+
+<script>
+/* ----------------- True half-up rounding (decimal-safe) ----------------- */
+
+/**
+ * Implements mathematical half-up rounding to exactly 4 decimal places.
+ */
+function round4(x) {
+  if (!Number.isFinite(x)) return x;
+  const scale = 1e4;
+  return Math.round(x * scale) / scale;
+}
+
+/**
+ * Formats a number for display. If the number is an integer (e.g., 1.0000), 
+ * it is displayed without decimal places (e.g., 1). Otherwise, 4 d.p. are used.
+ */
+function formatNumber(x){
+  if (!Number.isFinite(x)) return String(x);
+  const val = round4(x);
+  
+  // Check if the rounded value is an integer (e.g., 1.0000 or -3.0000)
+  if (Math.abs(val - Math.round(val)) < 1e-14) {
+      return Math.round(val).toString();
+  }
+  
+  return val.toFixed(4);
+}
+
+/* -------------------- Utilities -------------------- */
+function deepCopyMatrix(a){ return a.map(r => r.slice()); }
+
+function renderMatrix(a){ 
+  let n=a.length,h='<table>';
+  for(let i=0;i<n;i++){
+    h+='<tr>';
+    for(let j=0;j<=n;j++)h+=`<td>${formatNumber(a[i][j])}</td>`;
+    h+='</tr>';
+  }
+  return h+'</table>'; 
+}
+function appendTo(id,html){document.getElementById(id).insertAdjacentHTML('beforeend',html);}
+function setHtml(id,html){document.getElementById(id).innerHTML=html;}
+function clearAll(){setHtml('matrixInput','');setHtml('stepsNaive','');setHtml('stepsPivot','');setHtml('resultNaive','');setHtml('resultPivot','');}
+
+/* -------------------- Create input matrix -------------------- */
+function createMatrix(){
+  clearAll();
+  const n=3;
+  let html='<div class="title">Input Matrix</div><table><tr><th>a1</th><th>a2</th><th>a3</th><th>b</th></tr>';
+  const data=[[1,-1,1,3],[2,1,-1,0],[3,2,2,15]]; 
+  for(let i=0;i<n;i++){
+    html+='<tr>';
+    for(let j=0;j<=n;j++){
+      html+=`<td><input id="a${i}${j}" type="number" step="any" value="${data[i][j]}" style="width:90px; border-radius:4px;"></td>`;
+    }
+    html+='</tr>';
+  }
+  html+='</table><div style="margin-top:8px"><button onclick="runBoth(true)">Solve (Show Steps)</button></div>';
+  setHtml('matrixInput',html);
+}
+
+function getInputMatrix(){
+  const n=3; let A=[];
+  for(let i=0;i<n;i++){A[i]=[];for(let j=0;j<=n;j++)A[i][j]=parseFloat(document.getElementById(`a${i}${j}`).value)||0;}
+  return A;
+}
+function residualInfinityNorm(A,x){
+  const n=A.length;let r=Array(n).fill(0);
+  for(let i=0;i<n;i++){
+    let s=0;
+    for(let j=0;j<n;j++) s += A[i][j] * x[j];
+    r[i] = s - A[i][n];
+  }
+  const norm=Math.max(...r.map(v=>Math.abs(v)));
+  return{r,norm};
+}
+
+/* -------------------- Gauss Elimination (auto swap if zero pivot) -------------------- */
+function gaussNoPivot(A_in,showSteps,id){
+  const n=A_in.length;let A=deepCopyMatrix(A_in);
+  if(showSteps)appendTo(id,`<div class="log"><div class="title small">Initial matrix:</div>${renderMatrix(A)}</div>`);
+  
+  // Forward Elimination
+  for(let i=0;i<n;i++){
+    // Auto-swap if pivot is zero
+    if(Math.abs(A[i][i])<1e-14){
+      for(let k=i+1;k<n;k++){if(Math.abs(A[k][i])>1e-14){[A[i],A[k]]=[A[k],A[i]];appendTo(id,`<div class="step swap">Auto-swap row ${i+1} ↔ ${k+1}</div>${renderMatrix(A)}`);break;}}
+    }
+    if(Math.abs(A[i][i])<1e-14)continue;
+
+    // Elimination
+    for(let k=i+1;k<n;k++){
+      // Multiplier (f) is calculated and ROUNDED immediately
+      const f_ratio = A[k][i] / A[i][i]; 
+      const f = round4(f_ratio); 
+      
+      for(let j=i;j<=n;j++){
+          // R.O. step: R[k][j] = round4(R[k][j] - round4(f * R[i][j]))
+          const product = round4(f * A[i][j]); // Product is rounded
+          const newVal = A[k][j] - product;  // Subtraction
+          A[k][j] = round4(newVal);            // Result is rounded
+      }
+      
+      if(showSteps)appendTo(id,`<div class="step">R${k+1}=R${k+1}-${formatNumber(f)}R${i+1}${renderMatrix(A)}</div>`);
+    }
+  }
+
+  // Back Substitution
+  let x=Array(n).fill(0);
+  for(let i=n-1;i>=0;i--){
+    let s=0;
+    // Calculate sum (s) using 4 d.p. rounded arithmetic for products and sums
+    for(let j=i+1;j<n;j++){
+      const product = round4(A[i][j] * x[j]); // Rounded product
+      const sum = s + product;
+      s = round4(sum); // Rounded sum
+    }
+    
+    // Calculate x[i] and round the final division
+    x[i] = round4( (A[i][n] - s) / A[i][i] );
+    
+    appendTo(id,`<div class="step">x${i+1}=(${formatNumber(A[i][n])}-${formatNumber(s)})/${formatNumber(A[i][i])}=${formatNumber(x[i])}</div>`);
+  }
+  return{x};
+}
+
+/* -------------------- Gauss Elimination (partial pivoting) -------------------- */
+function gaussPartialPivot(A_in,showSteps,id){
+  const n=A_in.length;let A=deepCopyMatrix(A_in);
+  if(showSteps)appendTo(id,`<div class="log"><div class="title small">Initial matrix:</div>${renderMatrix(A)}</div>`);
+
+  // Forward Elimination
+  for(let i=0;i<n;i++){
+    // Partial Pivoting: find largest absolute value in the column below pivot
+    let max=i;for(let r=i+1;r<n;r++)if(Math.abs(A[r][i])>Math.abs(A[max][i]))max=r;
+    
+    // Swap rows if necessary
+    if(max!==i){[A[i],A[max]]=[A[max],A[i]];appendTo(id,`<div class="step swap">Pivot: swap R${i+1} ↔ R${max+1}</div>${renderMatrix(A)}`);}
+    
+    // Elimination
+    for(let k=i+1;k<n;k++){
+      // Multiplier (f) is calculated and ROUNDED immediately
+      const f_ratio = A[k][i] / A[i][i];
+      const f = round4(f_ratio); 
+      
+      for(let j=i;j<=n;j++){
+        // R.O. step: R[k][j] = round4(R[k][j] - round4(f * R[i][j]))
+        const product = round4(f * A[i][j]); // Product is rounded
+        const newVal = A[k][j] - product;  // Subtraction
+        A[k][j] = round4(newVal);            // Result is rounded
+      }
+      
+      if(showSteps)appendTo(id,`<div class="step">R${k+1}=R${k+1}-${formatNumber(f)}R${i+1}${renderMatrix(A)}</div>`);
+    }
+  }
+
+  // Back Substitution
+  let x=Array(n).fill(0);
+  for(let i=n-1;i>=0;i--){
+    let s=0;
+    // Calculate sum (s) using 4 d.p. rounded arithmetic for products and sums
+    for(let j=i+1;j<n;j++){
+      const product = round4(A[i][j] * x[j]); // Rounded product
+      const sum = s + product;
+      s = round4(sum); // Rounded sum
+    }
+    
+    // Calculate x[i] and round the final division
+    x[i] = round4( (A[i][n] - s) / A[i][i] );
+    
+    appendTo(id,`<div class="step">x${i+1}=(${formatNumber(A[i][n])}-${formatNumber(s)})/${formatNumber(A[i][i])}=${formatNumber(x[i])}</div>`);
+  }
+  return{x};
+}
+
+/* -------------------- Run both -------------------- */
+function runBoth(showSteps){
+  setHtml('stepsNaive','');setHtml('stepsPivot','');setHtml('resultNaive','');setHtml('resultPivot','');
+  const A=getInputMatrix();const n=A.length;const orig=deepCopyMatrix(A);
+  
+  const naive = gaussNoPivot(deepCopyMatrix(A),showSteps,'stepsNaive');
+  const pivot = gaussPartialPivot(deepCopyMatrix(A),showSteps,'stepsPivot');
+  
+  const rN = residualInfinityNorm(orig,naive.x);
+  const rP = residualInfinityNorm(orig,pivot.x);
+
+  let Rn='<div class="result"><div class="title small">Auto-swap Result:</div><pre>';
+  for(let i=0;i<n;i++)Rn+=`x${i+1}=${formatNumber(naive.x[i])}\n`;
+  Rn+=`</pre><div>Infinity Norm of Residual: ‖r‖∞ = ${rN.norm.toExponential(4)}</div></div>`;
+  setHtml('resultNaive',Rn);
+
+  let Rp='<div class="result"><div class="title small">Partial Pivot Result:</div><pre>';
+  for(let i=0;i<n;i++)Rp+=`x${i+1}=${formatNumber(pivot.x[i])}\n`;
+  Rp+=`</pre><div>Infinity Norm of Residual: ‖r‖∞ = ${rP.norm.toExponential(4)}</div></div>`;
+  setHtml('resultPivot',Rp);
+}
+
+// Initial setup
+document.addEventListener('DOMContentLoaded', createMatrix);
+</script>
+</body>
+</html>
